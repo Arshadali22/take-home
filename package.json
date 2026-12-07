@@ -1,0 +1,29 @@
+{
+  "name": "take-home",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "workspaces": [
+    "backend-app",
+    "web-app"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace web-app && npm run build --workspace backend-app",
+    "prestart": "npm install && npm run build",
+    "start": "node backend-app/dist/main",
+    "dev": "npm run build --workspace web-app && npm run dev --workspace backend-app",
+    "test": "npm run build && node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "devDependencies": {
+    "jest": "^30.0.0"
+  },
+  "jest": {
+    "testMatch": [
+      "<rootDir>/backend-app/test/**/*.spec.js"
+    ],
+    "testEnvironment": "node"
+  }
+}

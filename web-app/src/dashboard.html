@@ -1,0 +1,194 @@
+<header class="navbar bg-dark py-3" data-bs-theme="dark">
+  <div class="container gap-2">
+    <h1 class="navbar-brand fw-semibold mb-0 me-0">Service operations</h1>
+    @if (catalog(); as data) {
+      <span class="text-white-50 small">{{ data.asOf ? 'Data as of ' + data.asOf : 'No data available' }}</span>
+    }
+  </div>
+</header>
+
+<main class="container py-4 d-grid gap-4">
+  @if (attention(); as report) {
+    @if (report.services.length) {
+      <section class="alert alert-warning mb-0" aria-labelledby="attention-heading">
+        <h2 id="attention-heading" class="h6 alert-heading mb-1">Services with rising error rates</h2>
+        <p class="small mb-2">{{ dateSpan(report.current.from, report.current.to) }} vs {{ dateSpan(report.previous.from, report.previous.to) }}</p>
+        <ul class="mb-0 ps-3">
+          @for (entry of report.services; track entry.service) {
+            <li>
+              <a class="alert-link" [href]="serviceLink(entry.service)" (click)="followService($event, entry.service)">{{ entry.service }}</a>
+              rose from {{ formatPercent(entry.previousRate) }} to {{ formatPercent(entry.currentRate) }}
+              <span class="small">({{ entry.previousDays }}/7 days prior, {{ entry.currentDays }}/7 current)</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+
+  <section class="card shadow-sm" aria-label="Filters">
+    <div class="card-body">
+      <form class="row g-2 align-items-start" (submit)="applyDates($event, fromDate.value, toDate.value)">
+        <div class="col-12 col-md-3">
+          <label class="form-label fw-semibold" for="service">Service</label>
+          <select class="form-select" id="service" name="service" [disabled]="!catalog()?.services?.length && !unknownService()" (change)="changeService($event)">
+            <option value="" [selected]="!service()">All services</option>
+            @for (name of catalog()?.services ?? []; track name) {
+              <option [value]="name" [selected]="name === service()">{{ name }}</option>
+            }
+            @if (unknownService()) {
+              <option [value]="service()" selected disabled>Unknown service ({{ service() }})</option>
+            }
+          </select>
+        </div>
+        <div class="col-12 col-md-3">
+          <label class="form-label fw-semibold" for="from">From</label>
+          <input class="form-control" type="date" id="from" name="from" #fromDate [value]="filters().from" (input)="dateError.set('')">
+        </div>
+        <div class="col-12 col-md-3">
+          <label class="form-label fw-semibold" for="to">To</label>
+          <input class="form-control" type="date" id="to" name="to" #toDate [value]="filters().to" (input)="dateError.set('')"
+            [class.is-invalid]="!!dateError()" [attr.aria-invalid]="dateError() ? 'true' : null" [attr.aria-describedby]="dateError() ? 'date-error' : null">
+          @if (dateError()) { <p id="date-error" class="invalid-feedback mb-0" role="alert">{{ dateError() }}</p> }
+        </div>
+        <div class="col-12 col-md-3">
+          <label class="form-label fw-semibold" for="service-search">Search table</label>
+          <input class="form-control" type="search" id="service-search" name="q" [value]="search()" (input)="updateSearch($event)" (keydown.enter)="$event.preventDefault()">
+        </div>
+        <div class="col-12 d-flex flex-wrap gap-2 mt-3">
+          <button class="btn btn-outline-primary" type="submit">Apply dates</button>
+          <button class="btn btn-outline-secondary" type="button" (click)="clearDates(fromDate, toDate)">Clear dates</button>
+        </div>
+      </form>
+      <app-load-message id="catalog-state" [state]="catalogState()" loading="Loading services…" failure="Could not load services." [empty]="catalog()?.services?.length === 0 ? 'No services were found.' : ''" />
+    </div>
+  </section>
+
+  <section aria-label="Period comparison">
+    <app-load-message id="summary-state" [state]="summaryState()" loading="Loading period comparison…" failure="Could not load the comparison." [empty]="summary() ? '' : 'No observations in this comparison window.'" />
+    @if (summary(); as data) {
+      @if (data.current; as current) {
+        <p class="small text-body-secondary mb-2">
+          {{ dateSpan(current.from, current.to) }}
+          @if (data.previous; as previous) { vs {{ dateSpan(previous.from, previous.to) }} }
+        </p>
+      }
+      <div id="kpis" class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-3">
+        <div class="col-lg-6">
+          <article class="card h-100 shadow-sm">
+            <div class="card-body">
+              <h2 class="h6 text-body-secondary">Request error rate</h2>
+              <p id="error-value" class="display-6 fw-semibold mb-1">{{ formatPercent(data.errorRate.current) }}</p>
+              <p class="mb-3">Share of observed requests that failed.</p>
+              <span class="badge" [class]="errorBadge().color">{{ errorBadge().text }}</span>
+              <p class="small text-body-secondary mt-2 mb-0">Service-days observed: {{ coverage(data.current) }} current · {{ coverage(data.previous) }} prior</p>
+            </div>
+          </article>
+        </div>
+        <div class="col-lg-6">
+          <article class="card h-100 shadow-sm">
+            <div class="card-body">
+              @let latency = data.highestMedianDailyP95;
+              <h2 class="h6 text-body-secondary">{{ service() ? 'Median daily p95' : 'Highest median daily p95' }}</h2>
+              <p id="latency-value" class="display-6 fw-semibold mb-1">{{ formatLatency(latency.currentMs) }}</p>
+              <p class="mb-3 text-break">{{ latency.service ? 'Typical daily p95 for ' + latency.service + '.' : 'No daily p95 observations.' }}</p>
+              <span class="badge" [class]="latencyBadge().color">{{ latencyBadge().text }}</span>
+              <p class="small text-body-secondary mt-2 mb-0">Days with p95: {{ latency.currentSamples }} current · {{ latency.previousSamples }} prior</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    }
+  </section>
+
+  <section class="card shadow-sm" aria-labelledby="trend-heading">
+    <div class="card-body">
+      <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-1 mb-3">
+        <h2 id="trend-heading" class="h5 mb-0">Request error trend</h2>
+        @if (trend(); as points) {
+          <span class="small text-body-secondary">{{ dateSpan(points[0].date, points[points.length - 1].date) }}</span>
+        }
+      </div>
+      <app-load-message id="trend-state" [state]="trendState()" loading="Loading daily trend…" failure="Could not load the trend." [empty]="trend() ? '' : 'No request error rates to plot for this view.'" />
+      @if (trend(); as points) {
+        <app-trend-chart id="chart" [trend]="points" />
+        @if (partialDates(); as dates) {
+          <p class="small text-body-secondary mt-2 mb-0">Partial coverage: {{ dates }}.</p>
+        }
+      }
+    </div>
+  </section>
+
+  <section class="card shadow-sm" aria-labelledby="services-heading">
+    <div class="card-body">
+      <h2 id="services-heading" class="h5 mb-3">Services</h2>
+      <app-load-message id="table-state" [state]="summaryState()" loading="Loading service rows…" failure="Could not load service rows." [empty]="summary() ? '' : 'No service observations in this comparison window.'" />
+      @if (summary() && services().length === 0) {
+        <p class="mb-0 text-body-secondary" role="status">No services match your search.</p>
+      } @else if (summary()) {
+        <div id="table-wrapper" class="table-responsive">
+          <table class="table table-hover table-sm align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                @for (column of columns; track column.key) {
+                  @let active = sortDirection(column.key);
+                  <th scope="col" [class.d-none]="'secondary' in column" [class.d-md-table-cell]="'secondary' in column" [attr.aria-sort]="active">
+                    <button type="button" class="btn btn-sm fw-semibold text-start" [attr.data-sort]="column.key" (click)="changeSort(column.key)">
+                      {{ column.label }} <span aria-hidden="true">{{ active === 'ascending' ? '↑' : active === 'descending' ? '↓' : '' }}</span>
+                    </button>
+                  </th>
+                }
+              </tr>
+            </thead>
+            <tbody id="service-rows">
+              @for (row of services(); track row.service) {
+                <tr>
+                  <th scope="row" class="fw-semibold">{{ row.service }}</th>
+                  <td class="text-nowrap">{{ formatPercent(row.errorRate) }}</td>
+                  <td class="d-none d-md-table-cell">{{ formatLatency(row.medianDailyP95Ms) }}</td>
+                  <td class="d-none d-md-table-cell">{{ row.observedDays }}/{{ row.expectedDays }}</td>
+                  <td><span class="badge" [class]="statuses[row.status].color">{{ statuses[row.status].label }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+
+  <section class="card shadow-sm" aria-label="Data quality">
+    <h2 class="card-header h5 mb-0 p-0 bg-white">
+      <button type="button" class="btn text-start fw-semibold w-100 p-3" data-bs-toggle="collapse" data-bs-target="#quality-panel" aria-expanded="false" aria-controls="quality-panel">
+        Data quality <span class="ms-1" aria-hidden="true">⌄</span>
+      </button>
+    </h2>
+    <div class="collapse" id="quality-panel">
+      <div class="card-body">
+        <app-load-message id="quality-state" [state]="qualityState()" loading="Loading data quality…" failure="Could not load data quality." [empty]="quality()?.inputRows ? '' : 'No source rows to check.'" />
+        @if (quality(); as data) {
+          @if (data.inputRows) {
+            <div id="quality-content">
+              <p class="fw-semibold mb-2">{{ data.retainedRows }} of {{ data.inputRows }} source rows retained</p>
+              <ul class="list-group list-group-flush">
+                @for (count of qualityCounts(); track count.label) {
+                  <li class="list-group-item d-flex justify-content-between align-items-center gap-2 px-0">
+                    <span>{{ count.label }}</span><strong>{{ formatNumber(count.value) }}</strong>
+                  </li>
+                }
+              </ul>
+              @if (data.missingServiceDays.length) {
+                <h3 class="h6 mt-3">Coverage gaps</h3>
+                <ul class="small mb-0 ps-3">
+                  @for (gap of data.missingServiceDays; track gap.service + gap.from) {
+                    <li>{{ gap.service }}, {{ dateSpan(gap.from, gap.to) }} ({{ gapReasons[gap.reason] }})</li>
+                  }
+                </ul>
+              }
+            </div>
+          }
+        }
+      </div>
+    </div>
+  </section>
+</main>
